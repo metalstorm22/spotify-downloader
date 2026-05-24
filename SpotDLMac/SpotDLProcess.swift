@@ -114,12 +114,17 @@ final class SpotDLProcess {
     var onOutput: ((String) -> Void)?
     var onTermination: ((Int32) -> Void)?
 
+    private static let outputFlushInterval: TimeInterval = 0.1
+
     private let command: SpotDLCommand
     private let arguments: [String]
     private let workingDirectory: URL
     private let environmentOverrides: [String: String]
     private let process = Process()
     private let outputPipe = Pipe()
+    private let outputQueue = DispatchQueue(label: "app.spotdl.process-output")
+    private var pendingOutput = ""
+    private var isOutputFlushScheduled = false
 
     init(
         command: SpotDLCommand,
@@ -144,12 +149,21 @@ final class SpotDLProcess {
         outputPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-            self?.onOutput?(text)
+            self?.enqueueOutput(text)
         }
 
         process.terminationHandler = { [weak self] process in
-            self?.outputPipe.fileHandleForReading.readabilityHandler = nil
-            self?.onTermination?(process.terminationStatus)
+            guard let self else { return }
+
+            self.outputPipe.fileHandleForReading.readabilityHandler = nil
+            let remainingData = self.outputPipe.fileHandleForReading.availableData
+            if !remainingData.isEmpty, let text = String(data: remainingData, encoding: .utf8) {
+                self.enqueueOutput(text)
+            }
+
+            self.flushOutput {
+                self.onTermination?(process.terminationStatus)
+            }
         }
 
         try process.run()
@@ -158,6 +172,40 @@ final class SpotDLProcess {
     func terminate() {
         guard process.isRunning else { return }
         process.terminate()
+    }
+
+    private func enqueueOutput(_ text: String) {
+        outputQueue.async { [weak self] in
+            guard let self else { return }
+
+            self.pendingOutput += text
+
+            guard !self.isOutputFlushScheduled else { return }
+            self.isOutputFlushScheduled = true
+
+            self.outputQueue.asyncAfter(deadline: .now() + Self.outputFlushInterval) { [weak self] in
+                self?.flushOutput()
+            }
+        }
+    }
+
+    private func flushOutput(completion: (() -> Void)? = nil) {
+        outputQueue.async { [weak self] in
+            guard let self else {
+                completion?()
+                return
+            }
+
+            let text = self.pendingOutput
+            self.pendingOutput = ""
+            self.isOutputFlushScheduled = false
+
+            if !text.isEmpty {
+                self.onOutput?(text)
+            }
+
+            completion?()
+        }
     }
 
     private func environment() -> [String: String] {

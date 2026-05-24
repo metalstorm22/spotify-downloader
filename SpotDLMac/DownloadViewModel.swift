@@ -3,7 +3,6 @@ import Foundation
 
 @MainActor
 final class DownloadViewModel: ObservableObject {
-    @Published var selectedSection: AppSection? = .download
     @Published var query = ""
     @Published var outputDirectory: URL
     @Published var outputFormat: AudioFormat = .mp3
@@ -21,11 +20,16 @@ final class DownloadViewModel: ObservableObject {
     @Published private(set) var currentDownloads: [DownloadProgressItem] = []
     @Published private(set) var isRunning = false
 
+    private static let maxLogCharacters = 24_000
+    private static let progressUpdateInterval: UInt64 = 150_000_000
+
     let projectRoot: URL
 
     private var process: SpotDLProcess?
     private var outputBuffer = ""
     private var progressItems: [String: DownloadProgressItem] = [:]
+    private var pendingProgressPayload: SpotDLProgressPayload?
+    private var progressUpdateTask: Task<Void, Never>?
 
     var canStartDownload: Bool {
         !isRunning && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -159,6 +163,9 @@ final class DownloadViewModel: ObservableObject {
         isRunning = true
         outputBuffer = ""
         progressItems = [:]
+        pendingProgressPayload = nil
+        progressUpdateTask?.cancel()
+        progressUpdateTask = nil
         currentDownloads = []
         progressSummary = tracksProgress ? "Preparing downloads" : ""
         progressFraction = tracksProgress ? 0 : nil
@@ -167,17 +174,34 @@ final class DownloadViewModel: ObservableObject {
     private func handleProcessOutput(_ text: String) {
         outputBuffer += text
 
-        while let newlineRange = outputBuffer.range(of: "\n") {
-            let line = String(outputBuffer[..<newlineRange.lowerBound])
-            outputBuffer.removeSubrange(..<newlineRange.upperBound)
-            handleProcessOutputLine(line)
+        let hasTrailingNewline = outputBuffer.hasSuffix("\n")
+        var lines = outputBuffer
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+
+        if hasTrailingNewline {
+            outputBuffer = ""
+            if lines.last == "" {
+                lines.removeLast()
+            }
+        } else {
+            outputBuffer = lines.popLast() ?? ""
+        }
+
+        var logChunk = ""
+        for line in lines {
+            handleProcessOutputLine(line, logChunk: &logChunk)
+        }
+
+        if !logChunk.isEmpty {
+            appendLog(logChunk)
         }
     }
 
-    private func handleProcessOutputLine(_ line: String) {
+    private func handleProcessOutputLine(_ line: String, logChunk: inout String) {
         let progressPrefix = "SPOTDL_PROGRESS "
         guard line.hasPrefix(progressPrefix) else {
-            appendLog(line + "\n")
+            logChunk += line + "\n"
             return
         }
 
@@ -188,6 +212,31 @@ final class DownloadViewModel: ObservableObject {
             return
         }
 
+        scheduleProgressUpdate(payload)
+    }
+
+    private func scheduleProgressUpdate(_ payload: SpotDLProgressPayload) {
+        pendingProgressPayload = payload
+
+        if payload.songProgress >= 100 || payload.songStatus == "Error" || payload.songStatus == "Skipped" {
+            flushPendingProgressUpdate()
+            return
+        }
+
+        guard progressUpdateTask == nil else { return }
+
+        progressUpdateTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.progressUpdateInterval)
+            self?.flushPendingProgressUpdate()
+        }
+    }
+
+    private func flushPendingProgressUpdate() {
+        progressUpdateTask?.cancel()
+        progressUpdateTask = nil
+
+        guard let payload = pendingProgressPayload else { return }
+        pendingProgressPayload = nil
         updateProgress(with: payload)
     }
 
@@ -223,10 +272,19 @@ final class DownloadViewModel: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
-        logText += text
+        guard !text.isEmpty else { return }
+
+        if logText.count + text.count <= Self.maxLogCharacters {
+            logText += text
+            return
+        }
+
+        logText = String((logText + text).suffix(Self.maxLogCharacters))
     }
 
     private func finishRun(status: String) {
+        flushPendingProgressUpdate()
+
         if !outputBuffer.isEmpty {
             appendLog(outputBuffer)
             outputBuffer = ""
