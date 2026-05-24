@@ -16,11 +16,16 @@ final class DownloadViewModel: ObservableObject {
     @Published var statusText = "Ready"
     @Published var alertMessage = ""
     @Published var isShowingAlert = false
+    @Published private(set) var progressFraction: Double?
+    @Published private(set) var progressSummary = ""
+    @Published private(set) var currentDownloads: [DownloadProgressItem] = []
     @Published private(set) var isRunning = false
 
     let projectRoot: URL
 
     private var process: SpotDLProcess?
+    private var outputBuffer = ""
+    private var progressItems: [String: DownloadProgressItem] = [:]
 
     var canStartDownload: Bool {
         !isRunning && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -56,7 +61,7 @@ final class DownloadViewModel: ObservableObject {
 
     func startDownload() {
         guard canStartDownload else { return }
-        runSpotDL(arguments: downloadArguments(), status: "Downloading")
+        runSpotDL(arguments: downloadArguments(), status: "Downloading", tracksProgress: true)
     }
 
     func installFFmpeg() {
@@ -77,15 +82,13 @@ final class DownloadViewModel: ObservableObject {
         finishRun(status: "Cancelled")
     }
 
-    private func runSpotDL(arguments: [String], status: String) {
+    private func runSpotDL(arguments: [String], status: String, tracksProgress: Bool = false) {
         createOutputDirectoryIfNeeded()
-        logText = ""
-        statusText = status
-        isRunning = true
+        beginRun(status: status, tracksProgress: tracksProgress)
 
         do {
             let command = try SpotDLCommand.resolve(preference: runnerPreference, projectRoot: projectRoot)
-            try startProcess(command: command, arguments: arguments)
+            try startProcess(command: command, arguments: arguments, tracksProgress: tracksProgress)
         } catch {
             finishRun(status: "Failed")
             showAlert(error.localizedDescription)
@@ -93,31 +96,30 @@ final class DownloadViewModel: ObservableObject {
     }
 
     private func runCommand(command: SpotDLCommand, arguments: [String], status: String) {
-        logText = ""
-        statusText = status
-        isRunning = true
+        beginRun(status: status, tracksProgress: false)
 
         do {
-            try startProcess(command: command, arguments: arguments)
+            try startProcess(command: command, arguments: arguments, tracksProgress: false)
         } catch {
             finishRun(status: "Failed")
             showAlert(error.localizedDescription)
         }
     }
 
-    private func startProcess(command: SpotDLCommand, arguments: [String]) throws {
+    private func startProcess(command: SpotDLCommand, arguments: [String], tracksProgress: Bool) throws {
         appendLog("$ \(command.displayCommand(arguments: arguments))\n\n")
 
         let process = SpotDLProcess(
             command: command,
             arguments: arguments,
-            workingDirectory: projectRoot
+            workingDirectory: projectRoot,
+            environmentOverrides: tracksProgress ? ["SPOTDL_PROGRESS_JSON": "1"] : [:]
         )
         self.process = process
 
         process.onOutput = { [weak self] text in
             Task { @MainActor in
-                self?.appendLog(text)
+                self?.handleProcessOutput(text)
             }
         }
 
@@ -151,11 +153,90 @@ final class DownloadViewModel: ObservableObject {
         return arguments
     }
 
+    private func beginRun(status: String, tracksProgress: Bool) {
+        logText = ""
+        statusText = status
+        isRunning = true
+        outputBuffer = ""
+        progressItems = [:]
+        currentDownloads = []
+        progressSummary = tracksProgress ? "Preparing downloads" : ""
+        progressFraction = tracksProgress ? 0 : nil
+    }
+
+    private func handleProcessOutput(_ text: String) {
+        outputBuffer += text
+
+        while let newlineRange = outputBuffer.range(of: "\n") {
+            let line = String(outputBuffer[..<newlineRange.lowerBound])
+            outputBuffer.removeSubrange(..<newlineRange.upperBound)
+            handleProcessOutputLine(line)
+        }
+    }
+
+    private func handleProcessOutputLine(_ line: String) {
+        let progressPrefix = "SPOTDL_PROGRESS "
+        guard line.hasPrefix(progressPrefix) else {
+            appendLog(line + "\n")
+            return
+        }
+
+        let payloadText = String(line.dropFirst(progressPrefix.count))
+        guard let data = payloadText.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(SpotDLProgressPayload.self, from: data)
+        else {
+            return
+        }
+
+        updateProgress(with: payload)
+    }
+
+    private func updateProgress(with payload: SpotDLProgressPayload) {
+        let overallProgress = payload.overallProgress.clamped(to: 0...100)
+        progressFraction = Double(overallProgress) / 100
+
+        let completed = payload.overallCompleted
+        let count = payload.songCount
+        if count > 1 {
+            progressSummary = "\(completed)/\(count) complete"
+        } else {
+            progressSummary = payload.songStatus
+        }
+
+        let identifier = payload.songURL ?? payload.songName
+        let item = DownloadProgressItem(
+            id: identifier,
+            name: payload.songName,
+            progress: Double(payload.songProgress.clamped(to: 0...100)) / 100,
+            status: payload.songStatus
+        )
+
+        if item.isFinished {
+            progressItems.removeValue(forKey: identifier)
+        } else {
+            progressItems[identifier] = item
+        }
+
+        currentDownloads = progressItems.values.sorted { lhs, rhs in
+            lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
     private func appendLog(_ text: String) {
         logText += text
     }
 
     private func finishRun(status: String) {
+        if !outputBuffer.isEmpty {
+            appendLog(outputBuffer)
+            outputBuffer = ""
+        }
+        if status == "Finished", progressFraction != nil {
+            progressFraction = 1
+            progressSummary = "Complete"
+            currentDownloads = []
+            progressItems = [:]
+        }
         statusText = status
         isRunning = false
         process = nil
@@ -193,6 +274,43 @@ final class DownloadViewModel: ObservableObject {
         }
 
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    }
+}
+
+struct DownloadProgressItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let progress: Double
+    let status: String
+
+    var isFinished: Bool {
+        progress >= 1 || status == "Done" || status == "Skipped" || status == "Error"
+    }
+}
+
+private struct SpotDLProgressPayload: Decodable {
+    let songURL: String?
+    let songName: String
+    let songProgress: Int
+    let songStatus: String
+    let overallProgress: Int
+    let overallCompleted: Int
+    let songCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case songURL = "song_url"
+        case songName = "song_name"
+        case songProgress = "song_progress"
+        case songStatus = "song_status"
+        case overallProgress = "overall_progress"
+        case overallCompleted = "overall_completed"
+        case songCount = "song_count"
+    }
+}
+
+private extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
     }
 }
 

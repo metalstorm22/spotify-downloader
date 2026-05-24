@@ -117,13 +117,20 @@ final class SpotDLProcess {
     private let command: SpotDLCommand
     private let arguments: [String]
     private let workingDirectory: URL
+    private let environmentOverrides: [String: String]
     private let process = Process()
     private let outputPipe = Pipe()
 
-    init(command: SpotDLCommand, arguments: [String], workingDirectory: URL) {
+    init(
+        command: SpotDLCommand,
+        arguments: [String],
+        workingDirectory: URL,
+        environmentOverrides: [String: String] = [:]
+    ) {
         self.command = command
         self.arguments = arguments
         self.workingDirectory = workingDirectory
+        self.environmentOverrides = environmentOverrides
     }
 
     func start() throws {
@@ -165,6 +172,9 @@ final class SpotDLProcess {
         ].joined(separator: ":")
         environment["PATH"] = [extraPaths, environment["PATH"]].compactMap { $0 }.joined(separator: ":")
         environment["PYTHONUNBUFFERED"] = "1"
+        environmentOverrides.forEach { key, value in
+            environment[key] = value
+        }
         return environment
     }
 }

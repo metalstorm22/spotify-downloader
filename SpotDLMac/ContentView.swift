@@ -108,6 +108,15 @@ private struct DownloadPane: View {
             .formStyle(.grouped)
             .padding(.top, 8)
 
+            if let progressFraction = viewModel.progressFraction {
+                Divider()
+                DownloadProgressPane(
+                    progressFraction: progressFraction,
+                    summary: viewModel.progressSummary,
+                    downloads: viewModel.currentDownloads
+                )
+            }
+
             Divider()
 
             LogPane(logText: viewModel.logText, statusText: viewModel.statusText)
@@ -134,6 +143,48 @@ private struct DownloadPane: View {
         } message: {
             Text(viewModel.alertMessage)
         }
+    }
+}
+
+private struct DownloadProgressPane: View {
+    let progressFraction: Double
+    let summary: String
+    let downloads: [DownloadProgressItem]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Progress")
+                    .font(.headline)
+                Spacer()
+                Text(summary)
+                    .foregroundStyle(.secondary)
+            }
+
+            ProgressView(value: progressFraction)
+                .progressViewStyle(.linear)
+
+            if !downloads.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(downloads.prefix(4)) { download in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(download.name)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Spacer()
+                                Text(download.status)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: download.progress)
+                                .progressViewStyle(.linear)
+                        }
+                    }
+                }
+                .font(.subheadline)
+            }
+        }
+        .padding()
     }
 }
 

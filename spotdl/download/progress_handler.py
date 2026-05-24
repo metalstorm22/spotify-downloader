@@ -2,7 +2,11 @@
 Module that holds the ProgressHandler class and Song Tracker class.
 """
 
+import json
 import logging
+import os
+import sys
+import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
@@ -185,8 +189,10 @@ class ProgressHandler:
         self.update_callback = update_callback
         self.previous_overall = self.overall_completed_tasks
 
-        self.simple_tui = simple_tui
+        self.emit_progress_json = os.getenv("SPOTDL_PROGRESS_JSON") == "1"
+        self.simple_tui = simple_tui or self.emit_progress_json
         self.web_ui = web_ui
+        self._progress_output_lock = threading.Lock()
         self.quiet = logger.getEffectiveLevel() < 10
         self.overall_task_id: Optional[TaskID] = None
 
@@ -283,6 +289,32 @@ class ProgressHandler:
                     "%s/%s complete", self.overall_completed_tasks, self.song_count
                 )
                 self.previous_overall = self.overall_completed_tasks
+
+    def emit_progress_update(self, tracker: "SongTracker", message: str) -> None:
+        """
+        Emit one line of machine-readable progress for clients embedding spotDL.
+        """
+
+        if not self.emit_progress_json:
+            return
+
+        overall_percent = 0
+        if self.overall_total:
+            overall_percent = int((self.overall_progress / self.overall_total) * 100)
+
+        payload = {
+            "song_url": tracker.song.url,
+            "song_name": tracker.song_name,
+            "song_progress": int(tracker.progress),
+            "song_status": message,
+            "overall_progress": max(0, min(100, overall_percent)),
+            "overall_completed": self.overall_completed_tasks,
+            "song_count": self.song_count,
+        }
+
+        with self._progress_output_lock:
+            sys.stdout.write(f"SPOTDL_PROGRESS {json.dumps(payload)}\n")
+            sys.stdout.flush()
 
     def get_new_tracker(self, song: Song) -> "SongTracker":
         """
@@ -404,6 +436,7 @@ class SongTracker:
             self.parent.overall_progress += delta
 
         self.parent.update_overall()
+        self.parent.emit_progress_update(self, message)
         self.old_progress = self.progress
 
         if self.parent.update_callback:
@@ -482,7 +515,11 @@ class SongTracker:
         - progress: The progress to update to.
         """
 
-        if self.parent.simple_tui and not self.parent.web_ui:
+        if (
+            self.parent.simple_tui
+            and not self.parent.web_ui
+            and not self.parent.emit_progress_json
+        ):
             self.progress = 50
         else:
             self.progress = 50 + int(progress * 0.45)
@@ -503,7 +540,11 @@ class SongTracker:
                 file_bytes = data.get("total_bytes_estimate")
 
             downloaded_bytes = data.get("downloaded_bytes")
-            if self.parent.simple_tui and not self.parent.web_ui:
+            if (
+                self.parent.simple_tui
+                and not self.parent.web_ui
+                and not self.parent.emit_progress_json
+            ):
                 self.progress = 50
             elif file_bytes and downloaded_bytes:
                 self.progress = downloaded_bytes / file_bytes * 50
