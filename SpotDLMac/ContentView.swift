@@ -5,84 +5,73 @@ struct ContentView: View {
     @FocusState private var isQueryFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("spotDL")
-                    .font(.largeTitle.weight(.semibold))
-                    .textSelection(.disabled)
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField("Spotify URL or search", text: $viewModel.query, axis: .vertical)
-                        .lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(viewModel.isRunning)
-                        .focused($isQueryFocused)
-
-                    HStack(spacing: 10) {
-                        Image(systemName: "folder")
-                            .foregroundStyle(.secondary)
-
-                        Text(viewModel.outputDirectory.path)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(.secondary)
-
-                        Spacer(minLength: 12)
-
-                        Button("Choose...") {
-                            viewModel.chooseOutputDirectory()
-                        }
-                        .disabled(viewModel.isRunning)
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    StatusView(statusText: viewModel.statusText, isRunning: viewModel.isRunning)
-
-                    Spacer()
-
-                    if viewModel.isRunning {
-                        Button(role: .destructive) {
-                            viewModel.cancel()
-                        } label: {
-                            Label("Cancel", systemImage: "stop.fill")
-                        }
-                        .keyboardShortcut(.cancelAction)
-                    } else {
-                        Button {
-                            viewModel.startDownload()
-                        } label: {
-                            Label("Download", systemImage: "arrow.down.circle.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!viewModel.canStartDownload)
-                        .keyboardShortcut(.defaultAction)
-                    }
-                }
-
-                if let progressFraction = viewModel.progressFraction {
-                    DownloadProgressPane(
-                        progressFraction: progressFraction,
-                        summary: viewModel.progressSummary,
-                        downloads: viewModel.currentDownloads
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 22) {
+                    HeaderView(
+                        artworkURL: viewModel.currentArtworkURL,
+                        isRunning: viewModel.isRunning
                     )
-                }
-            }
-            .padding(28)
 
-            if !viewModel.logText.isEmpty {
-                Divider()
+                    DownloadInputPanel(
+                        query: $viewModel.query,
+                        outputDirectory: viewModel.outputDirectory,
+                        isRunning: viewModel.isRunning,
+                        isQueryFocused: $isQueryFocused,
+                        chooseOutputDirectory: viewModel.chooseOutputDirectory
+                    )
 
-                DisclosureGroup {
-                    LogPane(logText: viewModel.logText)
-                } label: {
-                    Text("Details")
-                        .font(.headline)
+                    HStack(spacing: 12) {
+                        StatusView(statusText: viewModel.statusText, isRunning: viewModel.isRunning)
+
+                        Spacer()
+
+                        if viewModel.isRunning {
+                            Button(role: .destructive) {
+                                viewModel.cancel()
+                            } label: {
+                                Label("Cancel", systemImage: "stop.fill")
+                            }
+                            .keyboardShortcut(.cancelAction)
+                        } else {
+                            Button {
+                                viewModel.startDownload()
+                            } label: {
+                                Label("Download", systemImage: "arrow.down.circle.fill")
+                            }
+                            .controlSize(.large)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!viewModel.canStartDownload)
+                            .keyboardShortcut(.defaultAction)
+                        }
+                    }
+
+                    if let progressFraction = viewModel.progressFraction {
+                        DownloadProgressPane(
+                            progressFraction: progressFraction,
+                            summary: viewModel.progressSummary,
+                            downloads: viewModel.currentDownloads
+                        )
+                    }
                 }
-                .padding(EdgeInsets(top: 14, leading: 28, bottom: 20, trailing: 28))
+                .padding(30)
+
+                if !viewModel.logText.isEmpty {
+                    Divider()
+
+                    DisclosureGroup {
+                        LogPane(logText: viewModel.logText)
+                    } label: {
+                        Label("Details", systemImage: "terminal")
+                            .font(.headline)
+                    }
+                    .padding(EdgeInsets(top: 14, leading: 30, bottom: 20, trailing: 30))
+                }
             }
         }
-        .frame(minWidth: 560, minHeight: 300)
+        .frame(minWidth: 600, minHeight: 390)
         .alert("spotDL", isPresented: $viewModel.isShowingAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -94,21 +83,173 @@ struct ContentView: View {
     }
 }
 
+private struct HeaderView: View {
+    let artworkURL: URL?
+    let isRunning: Bool
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ArtworkShowcaseView(
+                artworkURL: artworkURL,
+                isRunning: isRunning
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("spotDL")
+                    .font(.largeTitle.weight(.semibold))
+                    .textSelection(.disabled)
+
+                Text("Paste a Spotify link or search to download.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct ArtworkShowcaseView: View {
+    let artworkURL: URL?
+    let isRunning: Bool
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(.quaternary)
+
+            if let artworkURL {
+                AsyncImage(url: artworkURL) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    default:
+                        ArtworkPlaceholderView()
+                    }
+                }
+            } else {
+                ArtworkPlaceholderView()
+            }
+
+            LinearGradient(
+                colors: [
+                    .black.opacity(0),
+                    .black.opacity(isRunning ? 0.18 : 0.08),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack {
+                Spacer()
+                HStack {
+                    Image(systemName: isRunning ? "arrow.down" : "music.note")
+                        .font(.system(size: 12, weight: .bold))
+                    Spacer()
+                    Text(isRunning ? "DL" : "ART")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                }
+                .foregroundStyle(.white)
+                .padding(8)
+            }
+        }
+        .frame(width: 82, height: 82)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+        }
+    }
+}
+
+private struct ArtworkPlaceholderView: View {
+    private let columns = Array(repeating: GridItem(.fixed(6), spacing: 3), count: 8)
+
+    var body: some View {
+        ZStack {
+            Color.accentColor.opacity(0.12)
+
+            LazyVGrid(columns: columns, spacing: 3) {
+                ForEach(0..<64, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(index.isMultiple(of: 5) ? Color.accentColor : Color.secondary.opacity(0.35))
+                        .frame(width: 6, height: 6)
+                }
+            }
+        }
+    }
+}
+
+private struct DownloadInputPanel: View {
+    @Binding var query: String
+    let outputDirectory: URL
+    let isRunning: Bool
+    let isQueryFocused: FocusState<Bool>.Binding
+    let chooseOutputDirectory: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "link")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+
+                TextField("Spotify URL or search", text: $query, axis: .vertical)
+                    .lineLimit(3...6)
+                    .font(.title3)
+                    .textFieldStyle(.plain)
+                    .disabled(isRunning)
+                    .focused(isQueryFocused)
+            }
+            .padding(18)
+            .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(isQueryFocused.wrappedValue ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: isQueryFocused.wrappedValue ? 2 : 1)
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill")
+                    .foregroundStyle(Color.accentColor)
+
+                Text(outputDirectory.path)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 12)
+
+                Button("Choose...") {
+                    chooseOutputDirectory()
+                }
+                .disabled(isRunning)
+            }
+            .font(.callout)
+            .padding(12)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .padding(14)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
 private struct StatusView: View {
     let statusText: String
     let isRunning: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            if isRunning {
-                ProgressView()
-                    .controlSize(.small)
-            }
+            Image(systemName: isRunning ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(isRunning ? Color.accentColor : .secondary)
 
             Text(statusText)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isRunning ? .primary : .secondary)
         }
-        .font(.callout)
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.quaternary, in: Capsule())
     }
 }
 
@@ -118,23 +259,31 @@ private struct DownloadProgressPane: View {
     let downloads: [DownloadProgressItem]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(summary)
+                    .font(.headline)
+                Spacer()
+                Text(progressFraction, format: .percent.precision(.fractionLength(0)))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            Text(downloads.first?.name ?? "Preparing download")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
             ProgressView(value: progressFraction)
                 .progressViewStyle(.linear)
-
-            HStack(spacing: 8) {
-                Text(summary)
-                    .foregroundStyle(.secondary)
-
-                if let currentDownload = downloads.first {
-                    Text(currentDownload.name)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-
-                Spacer()
-            }
-            .font(.callout)
+        }
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08))
         }
     }
 }

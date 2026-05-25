@@ -18,6 +18,7 @@ final class DownloadViewModel: ObservableObject {
     @Published private(set) var progressFraction: Double?
     @Published private(set) var progressSummary = ""
     @Published private(set) var currentDownloads: [DownloadProgressItem] = []
+    @Published private(set) var currentArtworkURL: URL?
     @Published private(set) var isRunning = false
 
     private static let maxLogCharacters = 24_000
@@ -167,6 +168,7 @@ final class DownloadViewModel: ObservableObject {
         progressUpdateTask?.cancel()
         progressUpdateTask = nil
         currentDownloads = []
+        currentArtworkURL = nil
         progressSummary = tracksProgress ? "Preparing downloads" : ""
         progressFraction = tracksProgress ? 0 : nil
     }
@@ -253,12 +255,18 @@ final class DownloadViewModel: ObservableObject {
         }
 
         let identifier = payload.songURL ?? payload.songName
+        let coverURL = payload.coverURL.flatMap(URL.init(string:))
         let item = DownloadProgressItem(
             id: identifier,
             name: payload.songName,
+            coverURL: coverURL,
             progress: Double(payload.songProgress.clamped(to: 0...100)) / 100,
             status: payload.songStatus
         )
+
+        if let coverURL {
+            currentArtworkURL = coverURL
+        }
 
         if item.isFinished {
             progressItems.removeValue(forKey: identifier)
@@ -338,6 +346,7 @@ final class DownloadViewModel: ObservableObject {
 struct DownloadProgressItem: Identifiable, Equatable {
     let id: String
     let name: String
+    let coverURL: URL?
     let progress: Double
     let status: String
 
@@ -349,6 +358,7 @@ struct DownloadProgressItem: Identifiable, Equatable {
 private struct SpotDLProgressPayload: Decodable {
     let songURL: String?
     let songName: String
+    let coverURL: String?
     let songProgress: Int
     let songStatus: String
     let overallProgress: Int
@@ -358,6 +368,7 @@ private struct SpotDLProgressPayload: Decodable {
     enum CodingKeys: String, CodingKey {
         case songURL = "song_url"
         case songName = "song_name"
+        case coverURL = "cover_url"
         case songProgress = "song_progress"
         case songStatus = "song_status"
         case overallProgress = "overall_progress"

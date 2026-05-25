@@ -305,6 +305,7 @@ class ProgressHandler:
         payload = {
             "song_url": tracker.song.url,
             "song_name": tracker.song_name,
+            "cover_url": tracker.song.cover_url,
             "song_progress": int(tracker.progress),
             "song_status": message,
             "overall_progress": max(0, min(100, overall_percent)),
