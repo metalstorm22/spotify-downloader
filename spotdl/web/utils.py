@@ -17,6 +17,7 @@ class Signals:
     search_term: str = ""
     downloader_settings: Optional["DownloaderOptions"] = None
     song_url: str = ""
+    bitrate: str = ""
 
 
 def handle_signals(datastar_signals: dict | None) -> Signals:
@@ -34,4 +35,5 @@ def handle_signals(datastar_signals: dict | None) -> Signals:
     signals.search_term = datastar_signals.get("search_term", "")
     signals.downloader_settings = datastar_signals.get("downloader_settings", {})
     signals.song_url = datastar_signals.get("song_url", "")
+    signals.bitrate = datastar_signals.get("bitrate", "")
     return signals

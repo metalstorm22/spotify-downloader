@@ -31,6 +31,24 @@
         width: 1em;
         height: 1em;
     }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .download-art-card {
+            animation: downloadArtIn 180ms ease-out both;
+        }
+    }
+
+    @keyframes downloadArtIn {
+        from {
+            opacity: 0;
+            transform: translateY(8px) scale(0.98);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+    }
 </style>
 
 <script>
@@ -39,15 +57,17 @@
     }
 </script>
 
-<body data-signals="{'client_id': ''}"
+<body class="min-h-dvh bg-base-200 text-base-content" data-signals="{'client_id': ''}"
     data-on-load="$client_id = localStorage.getItem('client_id'); @get('/client/load')" data-theme="forest">
 
-    <div class="bg-base-300 absolute w-full t-0">
+    <div class="flex min-h-dvh flex-col">
         {% include "navbar.html.j2" %}
 
         <!-- Content -->
-        {% block content %}
-        {% endblock content %}
+        <main class="flex-1">
+            {% block content %}
+            {% endblock content %}
+        </main>
 
         <!-- DEBUG: Display all signals -->
 

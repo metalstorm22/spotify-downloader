@@ -1,72 +1,57 @@
-<div id="search-list" data-signals="{'song_url': {}}">
-    <script>
-        function download(client_id, song) {
-            console.log("Downloading song:", song);
-
-            params = {
-                client_id: client_id,
-                url: song
-            };
-            const queryString = new URLSearchParams(params).toString();
-            fetch(`/api/download/url?${queryString}`, {
-                method: 'POST'
-            }).then(response => {
-                if (response.ok) {
-                    console.log("Download started");
-                } else {
-                    console.error("Failed to start download");
-                }
-            }).catch(error => {
-                console.error("Error:", error);
-            });
-        }
-    </script>
-    {% for song in songs %}
-    <div key="{{loop.index0}}" class="card md:card-side card-bordered m-2 shadow-lg card-compact bg-base-100">
-        <figure class="aspect-square md:max-h-fit">
-            <img src="{{ song.cover_url }}" class="object-contain aspect-square md:max-h-44" />
-        </figure>
-        <div class="card-body">
-            <h2 class="card-title">
-                {{ song.name }}
-                {% if song.explicit %}
-                <div class="badge mx-0.5 badge-error">
-                    Explicit
-                </div>
-                {% endif %}
-            </h2>
-            <h3>
-                {% for artist in song.artists %}
-                {% if not loop.first %}
-                &#8226;
-                {% endif %}
-                {{ artist }}
-                {% endfor %}
-            </h3>
-            <h3>
-                {{ song.album_name }}
-            </h3>
-            <div class="card-actions absolute bottom-0 right-0 m-2">
-                <a class="btn btn-ghost btn-square" href="{{ song.url }}" target="_blank">
-                    <!-- Spotify -->
-                    <iconify-icon icon="clarity:link-line" style="font-size: 24px"></iconify-icon>
-                </a>
-
-                {% if false %}
-                <button class="btn btn-primary btn-square">
-                    <!-- in queue -->
-                    <iconify-icon icon="clarity:check-line" style="font-size: 24px"></iconify-icon>
-                </button>
-                {% else %}
-                <button id="download-{{song.url}}" class="btn btn-primary btn-square"
-                    data-on-click="$song_url = '{{song.url}}'; @post('/client/download/'); ">
-                    {# download($client_id, '{{song.url}}') #}
-                    <!-- download -->
-                    <iconify-icon icon="clarity:floppy-line" style="font-size: 24px"></iconify-icon>
-                </button>
-                {% endif %}
-            </div>
+<div id="search-list" class="mx-auto max-w-6xl" data-signals="{'song_url': {}}">
+    {% if songs|length == 0 %}
+    <section class="rounded-box border border-base-300 bg-base-100 p-8 text-center shadow-md">
+        <div class="mx-auto flex size-16 items-center justify-center rounded-box bg-warning/10 text-warning">
+            <iconify-icon icon="clarity:search-line" style="font-size: 34px"></iconify-icon>
         </div>
+        <h1 class="mt-5 text-2xl font-bold text-balance">No matches found</h1>
+        <p class="mx-auto mt-2 max-w-lg text-base-content/70 text-pretty">
+            Try a direct Spotify URL for the most reliable download flow.
+        </p>
+        <a class="btn btn-primary mt-6" href="/">Enter a URL</a>
+    </section>
+    {% else %}
+    <div class="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+            <p class="text-sm font-semibold uppercase text-primary">Search results</p>
+            <h1 class="text-3xl font-bold text-balance">Choose a track to download</h1>
+        </div>
+        <a class="btn btn-outline" href="/">Use a Spotify URL instead</a>
     </div>
-    {% endfor %}
+
+    <section class="grid gap-3">
+        {% for song in songs %}
+        <article key="{{loop.index0}}" class="rounded-box border border-base-300 bg-base-100 p-3 shadow-sm">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+                <img src="{{ song.cover_url }}" class="size-24 shrink-0 rounded-box object-cover" alt="" />
+                <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="truncate text-lg font-semibold">{{ song.name }}</h2>
+                        {% if song.explicit %}
+                        <span class="badge badge-error">Explicit</span>
+                        {% endif %}
+                    </div>
+                    <p class="truncate text-sm text-base-content/70">
+                        {% for artist in song.artists %}
+                        {% if not loop.first %} &bull; {% endif %}
+                        {{ artist }}
+                        {% endfor %}
+                    </p>
+                    <p class="truncate text-sm text-base-content/55">{{ song.album_name }}</p>
+                </div>
+                <div class="flex items-center gap-2 sm:justify-end">
+                    <a class="btn btn-ghost btn-square" href="{{ song.url }}" target="_blank" aria-label="Open in Spotify">
+                        <iconify-icon icon="clarity:link-line" style="font-size: 22px"></iconify-icon>
+                    </a>
+                    <button id="download-{{song.url}}" class="btn btn-primary"
+                        data-on-click="$song_url = '{{song.url}}'; @post('/client/download/'); goto('/downloads')">
+                        <iconify-icon icon="clarity:download-cloud-line" style="font-size: 20px"></iconify-icon>
+                        Download
+                    </button>
+                </div>
+            </div>
+        </article>
+        {% endfor %}
+    </section>
+    {% endif %}
 </div>

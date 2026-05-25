@@ -30,6 +30,15 @@ router = APIRouter()
 
 templates = Jinja2Templates(directory="spotdl/web/components")
 
+BITRATES = [
+    "auto",
+    "128k",
+    "160k",
+    "192k",
+    "256k",
+    "320k",
+]
+
 
 # PATHS
 
@@ -41,18 +50,28 @@ async def home(request: Request):
     """
     return templates.TemplateResponse(
         name="home.html.j2",
-        context={"request": request, "__version__": __version__},
+        context={
+            "request": request,
+            "__version__": __version__,
+            "BITRATES": BITRATES,
+            "default_bitrate": app_state.downloader_settings.get("bitrate") or "128k",
+        },
     )
 
 
 @router.get("/search")
-async def search(q: Optional[str], request: Request):
+async def search(q: Optional[str], request: Request, b: Optional[str] = None):
     """
     Handle the search input.
     """
     return templates.TemplateResponse(
         name="search.html.j2",
-        context={"request": request, "__version__": __version__, "search_term": q},
+        context={
+            "request": request,
+            "__version__": __version__,
+            "search_term": q,
+            "bitrate": b or "",
+        },
     )
 
 
@@ -100,7 +119,11 @@ async def handle_get_client_load(datastar_signals: ReadSignals):
     await client.connect()
 
     # First send the client ID and then the home template.
-    yield SSE.patch_elements("""<div id="status"></div>""")
+    yield SSE.patch_elements("""
+        <div id="status" class="btn btn-ghost btn-square text-success" aria-label="Connected">
+            <iconify-icon icon="clarity:success-standard-line" style="font-size: 22px"></iconify-icon>
+        </div>
+    """)
     # Send the client ID to the client
     yield SSE.patch_signals(
         {
@@ -171,7 +194,8 @@ async def handle_get_client_downloads(datastar_signals: ReadSignals):
         )
         yield SSE.patch_elements(
             templates.get_template("download-list.html.j2").render(
-                client_song_downloads=client_song_downloads.values()
+                client_song_downloads=client_song_downloads.values(),
+                report=get_download_report(client_song_downloads.values()),
             )
         )
         await asyncio.sleep(1)
@@ -316,6 +340,9 @@ async def gen_download(signals: Signals):
         client.downloader.settings["output"] = str(
             (get_spotdl_path() / f"web/sessions/{client.client_id}").absolute()
         )
+    if signals.bitrate:
+        client.downloader.settings["bitrate"] = signals.bitrate
+        client.downloader_settings["bitrate"] = signals.bitrate
 
     try:
         # Fetch song metadata
@@ -337,6 +364,29 @@ async def gen_download(signals: Signals):
 
     except Exception as exception:
         app_state.logger.error(f"Error downloading! {exception}")
+
+
+def get_download_report(client_song_downloads):
+    """
+    Build a compact report for the web download stage.
+    """
+    downloads = list(client_song_downloads)
+    total = len(downloads)
+    completed = sum(1 for item in downloads if item.message == "Done")
+    skipped = sum(1 for item in downloads if item.message == "Skipped")
+    failed = sum(1 for item in downloads if item.message == "Error")
+    finished = completed + skipped + failed
+    active = total > 0 and finished < total
+    stage = "empty" if total == 0 else "active" if active else "complete"
+
+    return {
+        "stage": stage,
+        "total": total,
+        "completed": completed,
+        "skipped": skipped,
+        "failed": failed,
+        "finished": finished,
+    }
 
 
 # COMPONENTS
@@ -368,6 +418,7 @@ async def handle_get_client_component_settings(datastar_signals: ReadSignals):
             AUDIO_PROVIDERS=AUDIO_PROVIDERS,
             LYRICS_PROVIDERS=LYRICS_PROVIDERS,
             FORMATS=FFMPEG_FORMATS.keys(),
+            BITRATES=BITRATES,
         )
     )
     # spotify_client = SpotifyClient()

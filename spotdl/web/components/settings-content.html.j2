@@ -1,57 +1,99 @@
-<div class="modal-box relative" id="component-settings-content">
+<div class="modal-box max-w-2xl" id="component-settings-content">
     <form method="dialog">
-        <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"
+        <button class="btn btn-sm btn-square btn-ghost absolute right-3 top-3" aria-label="Close settings"
             data-on-click="@get('/client/settings')">✕</button>
     </form>
-    <h3 class="font-bold text-lg">Download Settings</h3>
-    <div class="flex flex-col justify-center my-4">
-        <!-- audio_provider -->
-        <fieldset class="fieldset bg-base-100 border-base-300 rounded-box w-64 border p-4 w-full">
-            <legend class="fieldset-legend">Audio Providers</legend>
-            {% for provider in AUDIO_PROVIDERS %}
-            <label class="label">
-                <input type="checkbox" {% if provider in downloader_settings.audio_providers %} checked="checked" {%
-                    endif %} class="checkbox" id="{{ provider }}" name="{{ provider }}"
-                    data-on-change="console.log('{{ provider }}', evt.target.checked); if (evt.target.checked) { $downloader_settings.audio_providers.push('{{ provider }}') } else { $downloader_settings.audio_providers = $downloader_settings.audio_providers.filter(item => item !== '{{ provider }}') }" />
-                {{ provider }}
-            </label>
-            {% endfor %}
+
+    <div class="pr-10">
+        <p class="text-sm font-semibold uppercase text-primary">Settings</p>
+        <h3 class="text-2xl font-bold">Download preferences</h3>
+        <p class="mt-1 text-sm text-base-content/65">
+            Keep the main flow focused. Tune quality, providers, and diagnostic detail here.
+        </p>
+    </div>
+
+    <div class="mt-5 grid gap-4">
+        <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
+            <legend class="fieldset-legend">Quality</legend>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="form-control">
+                    <span class="label-text mb-2">Output format</span>
+                    <select class="select select-bordered w-full"
+                        data-on-change="$downloader_settings.format = evt.target.value">
+                        {% for format in FORMATS %}
+                        <option value="{{ format }}" {% if format == downloader_settings.format %}selected{% endif %}>
+                            {{ format }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label class="form-control">
+                    <span class="label-text mb-2">Bitrate</span>
+                    <select class="select select-bordered w-full"
+                        data-on-change="$downloader_settings.bitrate = evt.target.value">
+                        {% for bitrate in BITRATES %}
+                        <option value="{{ bitrate }}" {% if bitrate == downloader_settings.bitrate %}selected{% endif %}>
+                            {{ bitrate }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
         </fieldset>
-        <!-- lyrics_provider -->
-        <fieldset class="fieldset bg-base-100 border-base-300 rounded-box w-64 border p-4 w-full">
-            <legend class="fieldset-legend">Lyrics Providers</legend>
-            {% for provider in LYRICS_PROVIDERS %}
-            <label class="label">
-                <input type="checkbox" {% if provider in downloader_settings.lyrics_providers %} checked="checked" {%
-                    endif %} class="checkbox" id="{{ provider }}" name="{{ provider }}"
-                    data-on-change="console.log('{{ provider }}', evt.target.checked); if (evt.target.checked) { $downloader_settings.lyrics_providers.push('{{ provider }}') } else { $downloader_settings.lyrics_providers = $downloader_settings.lyrics_providers.filter(item => item !== '{{ provider }}') }" />
-                {{ provider }}
-            </label>
-            {% endfor %}
+
+        <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
+            <legend class="fieldset-legend">Providers</legend>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <p class="mb-2 text-sm font-medium">Audio</p>
+                    <div class="grid gap-2">
+                        {% for provider in AUDIO_PROVIDERS %}
+                        <label class="label cursor-pointer justify-start gap-3">
+                            <input type="checkbox" {% if provider in downloader_settings.audio_providers %} checked="checked" {%
+                                endif %} class="checkbox checkbox-sm" id="{{ provider }}" name="{{ provider }}"
+                                data-on-change="if (evt.target.checked) { $downloader_settings.audio_providers.push('{{ provider }}') } else { $downloader_settings.audio_providers = $downloader_settings.audio_providers.filter(item => item !== '{{ provider }}') }" />
+                            <span class="label-text">{{ provider }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div>
+                    <p class="mb-2 text-sm font-medium">Lyrics</p>
+                    <div class="grid gap-2">
+                        {% for provider in LYRICS_PROVIDERS %}
+                        <label class="label cursor-pointer justify-start gap-3">
+                            <input type="checkbox" {% if provider in downloader_settings.lyrics_providers %} checked="checked" {%
+                                endif %} class="checkbox checkbox-sm" id="{{ provider }}" name="{{ provider }}"
+                                data-on-change="if (evt.target.checked) { $downloader_settings.lyrics_providers.push('{{ provider }}') } else { $downloader_settings.lyrics_providers = $downloader_settings.lyrics_providers.filter(item => item !== '{{ provider }}') }" />
+                            <span class="label-text">{{ provider }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
         </fieldset>
-        <!-- format -->
-        <fieldset class="fieldset bg-base-100 border-base-300 rounded-box w-64 border p-4 w-full">
-            <legend class="fieldset-legend">Output Format</legend>
-            <select class="select w-full"
-                data-on-change="console.log(evt.target.options[evt.target.selectedIndex].value ); $downloader_settings.format = evt.target.options[evt.target.selectedIndex].value">
-                {% for format in FORMATS %}
-                <option value="{{ format }}" {% if format in downloader_settings.formats %}selected{% endif %}>
-                    {{ format }}
-                </option>
-                {% endfor %}
-            </select>
+
+        <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
+            <legend class="fieldset-legend">Details</legend>
+            <label class="label cursor-pointer justify-start gap-3">
+                <input type="checkbox" {% if downloader_settings.print_errors %} checked="checked" {% endif %}
+                    class="toggle toggle-primary"
+                    data-on-change="$downloader_settings.print_errors = evt.target.checked" />
+                <span>
+                    <span class="block font-medium">Show detailed errors</span>
+                    <span class="text-sm text-base-content/60">Use this when troubleshooting a failed download.</span>
+                </span>
+            </label>
         </fieldset>
     </div>
-    <!-- Saved Changes alerts -->
-    <div id="settings-status">
-    </div>
+
+    <div id="settings-status" class="mt-4"></div>
     <div class="modal-action">
         <form method="dialog">
             <button class="btn" data-on-click="@get('/client/settings')">Cancel</button>
         </form>
-        {# <form method="dialog">
-            <button class="btn btn-primary" data-on-click="@post('/client/settings')">Save</button>
-        </form> #}
-        <button class="btn btn-primary" data-on-click="@post('/client/settings')">Save</button>
+        <button class="btn btn-primary" data-on-click="@post('/client/settings')">Save preferences</button>
     </div>
 </div>
